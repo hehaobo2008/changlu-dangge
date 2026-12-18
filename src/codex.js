@@ -4,7 +4,7 @@ import { objectTicket } from './object_tickets.js';
 import { railwayTicket } from './rail_ticket.js';
 import { ASSET } from './assets.js';
 import { printFirstPage } from './opening.js';
-import { animateSpreadTurn, animateMultiTurn } from './page_curl.js';
+import { animateSpreadTurn } from './page_curl.js';
 
 const ids=['rural','town','city','rail','future'];
 const places=['山河村','山河县东街','长路里站','山河大桥','星河港'];
@@ -21,20 +21,37 @@ export function createCodex({audio,dialogue,visited,kept,completed,wish,unmute,c
   const root=get('codex'),spread=root.querySelector('.codex-spread'),left=get('folioImage'),image=left.querySelector('img'),plate=left.querySelector('canvas');
   const right=get('folioContent'),nav=get('bookmarks');
   const leftPane=spread.querySelector('.folio-left'),rightPane=spread.querySelector('.folio-right');
-  let page=0,busy=false,earth=null,start=null,activeTurn=null;
+  let page=0,busy=false,earth=null,start=null,activeTurn=null,turnSeq=0;
   function available(i){return i===5?completed():visited.has(i);}
+  for(const name of [...ids,'earth']){
+    const pre=new Image();pre.decoding='async';
+    pre.src=ASSET('/assets/painted/folio-'+name+'.webp');
+    pre.decode?.().catch(()=>{});
+  }
 
   function snapshotSpread(single){
     const stack=document.createElement('div');
     stack.className='curl-outgoing'+(single?' single':'');
+    stack.dataset.page=String(page);
+    const prefix=`snap-${++turnSeq}-`;
     const cl=leftPane.cloneNode(true),cr=rightPane.cloneNode(true);
     const dstCvs=cl.querySelector('canvas');
     if(!plate.hidden&&dstCvs){
       dstCvs.width=plate.width;dstCvs.height=plate.height;
       dstCvs.getContext('2d')?.drawImage(plate,0,0);
     }
-    cl.querySelectorAll('[id]').forEach(n=>n.removeAttribute('id'));
-    cr.querySelectorAll('[id]').forEach(n=>n.removeAttribute('id'));
+    for(const pane of [cl,cr]){
+      pane.querySelectorAll('[id]').forEach(n=>{
+        if(n.namespaceURI==='http://www.w3.org/2000/svg')n.id=prefix+n.id;
+        else n.removeAttribute('id');
+      });
+      pane.querySelectorAll('svg *').forEach(n=>{
+        for(const attr of ['fill','stroke','clip-path','mask','filter']){
+          const val=n.getAttribute(attr);
+          if(val&&val.includes('url(#'))n.setAttribute(attr,val.replace(/url\(#([^)]+)\)/g,`url(#${prefix}$1)`));
+        }
+      });
+    }
     cr.scrollTop=rightPane.scrollTop;
     stack.append(cl,cr);
     spread.append(stack);
@@ -60,7 +77,7 @@ export function createCodex({audio,dialogue,visited,kept,completed,wish,unmute,c
       outgoingRight:snap.right,
       outgoingStack:snap.stack,
       reverse:to<old,
-      duration:660,
+      duration:1050,
       singlePage:single,
       reduced:reduced(),
     });
@@ -80,11 +97,12 @@ export function createCodex({audio,dialogue,visited,kept,completed,wish,unmute,c
       b.disabled=!available(i);b.setAttribute('aria-label',label);b.setAttribute('aria-current',i===page?'page':'false');return b;
     }));
     get('folioPrev').disabled=next(-1)===null;get('folioNext').disabled=next(1)===null;
-    const yearEl=get('folioYear');yearEl.textContent=end?'':places[page];yearEl.hidden=end;
-    get('folioTitle').textContent=end?'终章 · 地球与留字':acts[page].label.slice(0,4)+' · '+a.title;
-    left.disabled=end;left.title=end?'':'点击画面进入'+a.title;image.hidden=false;plate.hidden=true;
+    const yearEl=get('folioYear');yearEl.textContent=end?'月面广寒站':places[page];yearEl.hidden=false;
+    get('folioTitle').textContent=end?'终章 · 月面望地球':acts[page].label.slice(0,4)+' · '+a.title;
+    left.disabled=false;left.title=end?'点击画面进入月面广寒站':'点击画面进入'+a.title;image.hidden=false;plate.hidden=true;
     if(end){
-      image.src=earth||ASSET('/assets/painted/folio-earth.webp');image.alt='从轨道回望地球';
+      image.src=earth||ASSET('/assets/painted/folio-earth.webp');image.alt='从月面广寒站回望地球';
+      left.setAttribute('aria-label','进入月面广寒站');
       right.append(element('h3','五件旧物 · 五句留字'));
       for(const [i,item] of letters.entries()){const p=element('p',item.excerpt,'home-line');p.prepend(element('small',acts[i].label.slice(0,4)+' · '+item.sender+(kept.has(i)?' · 已留住':'')));right.append(p);}
       if(wish())right.append(element('blockquote',wish()));
@@ -97,9 +115,14 @@ export function createCodex({audio,dialogue,visited,kept,completed,wish,unmute,c
     artifact.className='folio-artifact '+l.kind;
     artifact.setAttribute('role','img');
     artifact.setAttribute('aria-label',a.object);
+    const mountHtml=l.kind==='note'
+      ?'<span class="artifact-pin" aria-hidden="true"></span>'
+      :(l.kind==='ticket'||l.kind==='train')
+        ?'<span class="artifact-pocket" aria-hidden="true"></span>'
+        :'<span class="artifact-sleeve" aria-hidden="true"></span>';
     artifact.innerHTML=(l.rail?railwayTicket(l.rail,page===3):objectTicket(l.kind))
-      .replace(/id="([^"]+)"/g,'id="folio-$1"')
-      .replace(/url\(#([^)]+)\)/g,'url(#folio-$1)');
+      .replace(/id="([^"]+)"/g,`id="folio-p${page}-$1"`)
+      .replace(/url\(#([^)]+)\)/g,`url(#folio-p${page}-$1)`)+mountHtml;
     right.append(artifact,element('h3',a.object),element('p',a.story),element('blockquote',a.quote));
 
     const transcript=element('details','','transcript');transcript.append(element('summary','沿途对白 · 文本与配音'),element('small',a.cast,'cast-line'));
@@ -113,8 +136,13 @@ export function createCodex({audio,dialogue,visited,kept,completed,wish,unmute,c
     try{await copy.animate(into?[small,full]:[full,small],{duration:reduced()?100:1100,easing:'cubic-bezier(.45,0,.23,1)',fill:'both'}).finished;}
     finally{copy.remove();}
   }
+  function captureLunar(frame){
+    const snap=document.createElement('canvas');printFirstPage(snap,frame);earth=snap.toDataURL('image/jpeg',.86);
+    try{localStorage.setItem('shanhe.yisui.lunar',earth);}catch{}
+    return snap;
+  }
   async function revisit(){
-    if(busy||page===5)return;
+    if(busy)return;
     busy=true;dialogue.stop();
     if(activeTurn){activeTurn.cancel();activeTurn=null;}
     try{const frame=scene(page);printFirstPage(plate,frame);image.hidden=true;plate.hidden=false;await zoom(plate,left.getBoundingClientRect(),true);hide();enter(page);}
@@ -126,19 +154,27 @@ export function createCodex({audio,dialogue,visited,kept,completed,wish,unmute,c
     if(busy)return;busy=true;
     if(activeTurn){activeTurn.cancel();activeTurn=null;}
     try{
-      const snap=document.createElement('canvas');printFirstPage(snap,frame);earth=snap.toDataURL('image/jpeg',.85);
-      try{localStorage.setItem('shanhe.yisui.earth',earth);}catch{}
+      const snap=captureLunar(frame);
       open(5);root.classList.add('rewinding');
       await zoom(snap,left.getBoundingClientRect(),false);
-      const single=getComputedStyle(spread).display!=='grid';
-      await animateMultiTurn({
-        host:spread,count:5,reverse:true,singlePage:single,audio,reduced:reduced(),
-        onStep(step){page=Math.max(0,4-step);render();}
-      });
-      page=0;render();finish();
+      if(reduced()){
+        page=0;render();finish();
+      }else{
+        const single=getComputedStyle(spread).display!=='grid';
+        for(const target of [4,3,2,1,0]){
+          const snap=snapshotSpread(single);
+          page=target;render();audio.pageTurn(0);
+          activeTurn=animateSpreadTurn({
+            host:spread,outgoingLeft:snap.left,outgoingRight:snap.right,outgoingStack:snap.stack,
+            reverse:true,duration:520,singlePage:single,reduced:false,
+          });
+          await activeTurn.promise;activeTurn=null;
+        }
+        finish();
+      }
     }finally{root.classList.remove('rewinding');busy=false;}
   }
-  try{earth=localStorage.getItem('shanhe.yisui.earth');}catch{}
+  try{earth=localStorage.getItem('shanhe.yisui.lunar');}catch{}
   left.onclick=revisit;
   get('codexOverview').onclick=()=>{if(!busy){hide();map();}};
   get('closeCodex').onclick=()=>{if(!busy){hide();close();}};
@@ -154,5 +190,5 @@ export function createCodex({audio,dialogue,visited,kept,completed,wish,unmute,c
   };
   root.addEventListener('touchstart',e=>{start=[e.touches[0].clientX,e.touches[0].clientY];},{passive:true});
   root.addEventListener('touchend',e=>{if(!start)return;const dx=e.changedTouches[0].clientX-start[0],dy=e.changedTouches[0].clientY-start[1];start=null;if(Math.abs(dx)>52&&Math.abs(dx)>1.5*Math.abs(dy)){const n=next(dx<0?1:-1);if(n!==null)change(n);}},{passive:true});
-  return {open,hide,rewind};
+  return {open,hide,rewind,captureLunar};
 }

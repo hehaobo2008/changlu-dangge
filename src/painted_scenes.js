@@ -334,7 +334,7 @@ export function stageLandscapes(zones,plates,shadowTexture,ruralGround,ruralWalk
         }
       }
     } else if(id==='rail'){
-      person('actor-crew',-27.6,9.4,1.67,'#efe9d9',0,1.07);
+      person('actor-crew',-27.6,9.4,1.67,'#cfa989',0,1.07);
     } else if(id==='future'){
       person('actor-grower',127,-46.2,1.64,'#dae7dc',0,futureGround(127,-48)+.25);
       nurserySign(draw);

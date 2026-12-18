@@ -16,5 +16,9 @@ function paint(now){
 }
 export function beginLoading(){cancelAnimationFrame(frame);start=performance.now();done=false;real=0;paint(start);}
 export function loadingProgress(value){real=Math.max(real,value);}
-export function finishLoading(){real=100;done=true;return new Promise(r=>{resolve=r;});}
+export function finishLoading(){
+  real=100;done=true;
+  if(window.__openingBook)return Promise.resolve();
+  return new Promise(r=>{resolve=r;});
+}
 

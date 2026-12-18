@@ -6,13 +6,15 @@ async function open(){
   if(busy)return;
   busy=true;window.__error=null;
   screen.classList.add('hidden');screen.inert=true;
-  loading.classList.remove('hidden');beginLoading();
+  if(!window.__openingBook){loading.classList.remove('hidden');beginLoading();}
   try{
     sceneStarted=true;
     await import('./main.js').then(module=>module.ready);
   }catch(error){
     console.error('Unable to open the scroll:',error);
     window.__error=error.message;
+    window.__openingBook?.cancel();
+    delete window.__openingBook;
     loading.classList.add('hidden');
     screen.querySelector('p').textContent=error.assetTransfer
       ?'风景还没传完，已载入的部分会为你保留。点击下方继续展开。'

@@ -1,5 +1,5 @@
-// 《山河织路》 — original procedural soundscape (WebAudio, no samples).
-// Five era ambiences, a shared pentatonic score, and launch / UI effects.
+// 《山河织路》 — global ambient chamber BGM + procedural era ambiences & SFX.
+import { ASSET } from './assets.js';
 
 const midi = (n) => 440 * Math.pow(2, (n - 69) / 12);
 const CHORDS = [
@@ -49,6 +49,8 @@ export class Soundscape {
   constructor(onChange, initialOn = true) {
     this.onChange = onChange;
     this.on = !!initialOn;
+    this.muted = !this.on;
+    this.ducked = false;
     this.ctx = null;
     this.master = null;
     this.music = null;
@@ -59,6 +61,14 @@ export class Soundscape {
     this.lastChime = 0;
     this.white = null;
     this.brown = null;
+    this.bgmBuffer = null;
+    this.bgmSource = null;
+    this.bgmLoading = false;
+    this.bgmFade = null;
+    this.bgmEQ = null;
+    this.bgmGain = null;
+    this.useSynthFallback = false;
+    this.pads = null;
   }
 
   init() {
@@ -69,7 +79,9 @@ export class Soundscape {
     this.master = ctx.createGain();
     this.master.gain.value = this.on ? 0.2 : 0;
     this.master.connect(ctx.destination);
-    this.bedBus=ctx.createGain();this.bedBus.connect(this.master);
+    this.bedBus=ctx.createGain();
+    if(this.ducked)this.bedBus.gain.value=0.36;
+    this.bedBus.connect(this.master);
     this.voiceBus=ctx.createGain();this.voiceBus.gain.value=this.on?.87:0;
     this.voiceBus.connect(ctx.destination);
     // shared reverb
@@ -77,17 +89,81 @@ export class Soundscape {
     this.reverb.buffer = impulse(ctx);
     const wet = ctx.createGain(); wet.gain.value = 0.3;
     this.reverb.connect(wet); wet.connect(this.bedBus);
-    // music bus
+    // music bus (for synth fallback / accents)
     this.music = ctx.createGain(); this.music.gain.value = 0.5;
     const mLP = ctx.createBiquadFilter(); mLP.type = 'lowpass'; mLP.frequency.value = 1500; mLP.Q.value = 0.3;
     this.music.connect(mLP); mLP.connect(this.bedBus);
     const mSend = ctx.createGain(); mSend.gain.value = 0.35; mLP.connect(mSend); mSend.connect(this.reverb);
+    // global BGM bus: kept gentle beneath dialogue with vocal-presence carving
+    this.bgmFade = ctx.createGain();
+    this.bgmFade.gain.value = 0.0001;
+    this.bgmEQ = ctx.createBiquadFilter();
+    this.bgmEQ.type = 'peaking';
+    this.bgmEQ.frequency.value = 2200;
+    this.bgmEQ.Q.value = 0.85;
+    this.bgmEQ.gain.value = this.ducked ? -5.5 : -1.5;
+    this.bgmGain = ctx.createGain();
+    this.bgmGain.gain.value = 0.55;
+    this.bgmFade.connect(this.bgmEQ);
+    this.bgmEQ.connect(this.bgmGain);
+    this.bgmGain.connect(this.bedBus);
     // beds
     this.white = makeNoise(ctx, 4, false);
     this.brown = makeNoise(ctx, 5, true);
+    this.loadBgm();
+    if (this.chapter >= 0) this.buildChapter(this.chapter, true);
+  }
+
+  enableSynthFallback() {
+    if (this.useSynthFallback || !this.ctx) return;
+    this.useSynthFallback = true;
     this.startPads();
     this.scheduleChime();
-    if (this.chapter >= 0) this.buildChapter(this.chapter, true);
+    if (this.chapter >= 0) this.setChapter(this.chapter);
+  }
+
+  async loadBgm() {
+    if (this.bgmLoading || this.bgmBuffer || !this.ctx) return;
+    this.bgmLoading = true;
+    try {
+      const src = ASSET('/assets/audio/bgm.mp3');
+      let bytes;
+      if (src.startsWith('data:')) {
+        const b64 = src.slice(src.indexOf(',') + 1);
+        const bin = atob(b64);
+        const arr = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+        bytes = arr.buffer;
+      } else {
+        const res = await fetch(src);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        bytes = await res.arrayBuffer();
+      }
+      const decoded = await this.ctx.decodeAudioData(bytes);
+      this.bgmBuffer = decoded;
+      this.bgmLoading = false;
+      if (!document.hidden) this.startBgmSource();
+    } catch (err) {
+      this.bgmLoading = false;
+      console.warn('BGM load failed, falling back to procedural pads:', err);
+      this.enableSynthFallback();
+    }
+  }
+
+  startBgmSource() {
+    if (!this.ctx || !this.bgmBuffer || this.bgmSource) return;
+    const s = this.ctx.createBufferSource();
+    s.buffer = this.bgmBuffer;
+    s.loop = true;
+    s.loopStart = 0.05;
+    s.loopEnd = Math.max(1, this.bgmBuffer.duration - 0.10);
+    s.connect(this.bgmFade);
+    const t = this.ctx.currentTime;
+    this.bgmFade.gain.cancelScheduledValues(t);
+    this.bgmFade.gain.setValueAtTime(0.0001, t);
+    this.bgmFade.gain.setTargetAtTime(1, t, 0.75);
+    s.start(0);
+    this.bgmSource = s;
   }
 
   startPads() {
@@ -110,7 +186,7 @@ export class Soundscape {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
     const chord = CHORDS[i] || CHORDS[0];
-    this.pads.forEach((o, k) => {
+    this.pads?.forEach((o, k) => {
       o.frequency.cancelScheduledValues(t);
       o.frequency.setTargetAtTime(midi(chord[k] || chord[2]), t, 1.6);
     });
@@ -152,10 +228,10 @@ export class Soundscape {
     this.stopAmbience();
     const ctx = this.ctx;
     const bus = ctx.createGain();
-    bus.gain.value = immediate ? 1 : 0.0001;
+    bus.gain.value = immediate ? 0.55 : 0.0001;
     bus.connect(this.bedBus);
     this.amb = { gain: bus, sources: [], timers: [] };
-    if (!immediate) bus.gain.setTargetAtTime(1, ctx.currentTime, 0.9);
+    if (!immediate) bus.gain.setTargetAtTime(0.55, ctx.currentTime, 0.9);
 
     if (i === 0) {
       this.makeBed(this.white, 'lowpass', 520, 0.7, 0.10, 0.07);
@@ -311,9 +387,14 @@ export class Soundscape {
   }
 
   duck(on){
+    this.ducked = !!on;
     if(!this.ctx)return;
     const gain=this.bedBus.gain,t=this.ctx.currentTime;
-    gain.cancelScheduledValues(t);gain.setTargetAtTime(on?.447:1,t,on?.07:.4);
+    gain.cancelScheduledValues(t);gain.setTargetAtTime(on?0.36:1,t,on?0.10:0.50);
+    if(this.bgmEQ){
+      this.bgmEQ.gain.cancelScheduledValues(t);
+      this.bgmEQ.gain.setTargetAtTime(on?-5.5:-1.5,t,on?0.10:0.45);
+    }
   }
   pageTurn(delay=0){
     if(!this.ctx||!this.on)return;
@@ -348,7 +429,8 @@ export class Soundscape {
     this.ctx.resume().then(() => {
       if (document.hidden) return;
       if (!this.amb && this.chapter >= 0) this.buildChapter(this.chapter, true);
-      if (!this.chimeTimer) this.scheduleChime();
+      if (this.useSynthFallback && !this.chimeTimer) this.scheduleChime();
+      if (this.bgmBuffer && !this.bgmSource) this.startBgmSource();
     }).catch(() => {});
   }
   stopLaunch() {
@@ -364,6 +446,14 @@ export class Soundscape {
       master: this.master ? +this.master.gain.value.toFixed(4) : null,
       bed: this.amb ? +this.amb.gain.gain.value.toFixed(4) : null,
       sampleRate: this.ctx ? this.ctx.sampleRate : null,
+      bgm: {
+        loaded: !!this.bgmBuffer,
+        playing: !!this.bgmSource,
+        ducked: !!this.ducked,
+        gain: this.bgmGain ? +this.bgmGain.gain.value.toFixed(4) : null,
+        bedBus: this.bedBus ? +this.bedBus.gain.value.toFixed(4) : null,
+        eqGain: this.bgmEQ ? +this.bgmEQ.gain.value.toFixed(2) : null,
+      },
     };
   }
 
@@ -374,7 +464,8 @@ export class Soundscape {
   }
   motif(ending){
     if(!this.ctx||!this.on)return;
-    [62,66,69,71,69,66,62].forEach((n,i)=>{this.tone(midi(n),i*.38,.96,.082,'sine');if(ending)this.tone(midi(n-12),i*.38+.08,1.3,.045,'triangle');});
+    const scale = this.useSynthFallback ? 1 : 0.55;
+    [62,66,69,71,69,66,62].forEach((n,i)=>{this.tone(midi(n),i*.38,.96,.082*scale,'sine');if(ending)this.tone(midi(n-12),i*.38+.08,1.3,.045*scale,'triangle');});
   }
   handleObject(index){
     if(!this.ctx||!this.on)return;

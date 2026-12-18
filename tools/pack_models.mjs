@@ -9,7 +9,7 @@ import {straightenCoachPaint} from './green_livery.mjs';
 
 // Blender exports full detail first. Retain that export for future repacks,
 // including nodes carrying water or interaction anchors.
-const zones=['rural','town','city','rail','future'];
+const zones=['rural','town','city','rail','future','lunar'];
 const vehicles=['rickshaw','car','green_train','hsr','harmony','rocket','future_metro'];
 const args=process.argv.slice(2);
 await Promise.all([MeshoptDecoder.ready,MeshoptEncoder.ready,MeshoptSimplifier.ready]);
@@ -28,7 +28,7 @@ for(const name of args.length?args:[...zones,...vehicles]){
   if(name==='green_train')await straightenCoachPaint(doc);
   await doc.transform(dedup(),weld(),
     ...(['town','city','rail','future'].includes(name)?[instance({min:2})]:[]),
-    ...(['green_train','harmony'].includes(name)?[]:[textureCompress({encoder:sharp,targetFormat:'webp',quality:91,effort:35})]),
+    ...(['green_train','harmony'].includes(name)?[]:[textureCompress({encoder:sharp,targetFormat:'webp',quality:name==='lunar'?82:91,effort:35})]),
     meshopt({encoder:MeshoptEncoder,level:'medium',quantizePosition:16,quantizeTexcoord:16}));
   for(const mesh of doc.getRoot().listMeshes())for(const prim of mesh.listPrimitives()){
     if(!prim.getMaterial()?.getName().startsWith('Q bark '))continue;

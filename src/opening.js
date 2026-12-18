@@ -7,12 +7,13 @@ export function printFirstPage(picture,canvas){
   picture.getContext('2d',{alpha:false}).drawImage(canvas,0,0);
 }
 
-export function openBook(intro,reduced,refreshPicture,onOpen){
+export function openBook(intro,reduced,refreshPicture,onOpen,canEnter=()=>true){
   const binding=intro.querySelector('.book-binding'),cover=intro.querySelector('.book-cover');
   const leaf=intro.querySelector('.story-leaf'),nextLeft=intro.querySelector('.leaf-back');
   const plate=intro.querySelector('#bookWindow'),next=intro.querySelector('#openFolio');
   const curlCanvas=intro.querySelector('#openingCurl');
   let stage='cover',clock=0,width=0,height=0,w=0,h=0,artW=0,swipeY=null,wheelAt=0,wheelSum=0,wheelUsed=false;
+  let waitingForScene=false;
 
   function phase(name,label){
     stage=intro.dataset.phase=name;clock=0;
@@ -20,7 +21,12 @@ export function openBook(intro,reduced,refreshPicture,onOpen){
   }
   function advance(){
     if(stage==='cover'){onOpen();phase('opening');}
-    else if(stage==='background'){onOpen();phase('turning');}
+    else if(stage==='background'){
+      if(!canEnter()){
+        waitingForScene=true;next.textContent='正在准备第一幕…';next.setAttribute('aria-busy','true');return;
+      }
+      waitingForScene=false;next.removeAttribute('aria-busy');onOpen();phase('turning');
+    }
   }
   function click(){advance();}
   function key(e){
@@ -49,6 +55,7 @@ export function openBook(intro,reduced,refreshPicture,onOpen){
 
   return {
     update(dt){
+      if(waitingForScene&&canEnter())advance();
       clock+=dt;
       if(width!==intro.clientWidth||height!==intro.clientHeight){
         width=intro.clientWidth;height=intro.clientHeight;
@@ -62,11 +69,11 @@ export function openBook(intro,reduced,refreshPicture,onOpen){
       }
 
       const coverTime=reduced?.12:1.05;
-      const turnTime=reduced?.12:0.96;
+      const turnTime=reduced?.12:1.35;
       const zoomTime=reduced?.18:1.8;
       if(stage==='opening'&&clock>=coverTime)phase('background','轻点翻至第一幕');
       if(stage==='turning'&&clock>=turnTime)phase('spread');
-      if(stage==='spread'&&clock>=2.0)phase('enter');
+      if(stage==='spread'&&clock>=1.85)phase('enter');
 
       const open=stage==='cover'?0:stage==='opening'?coverEase(clock/coverTime):1;
       const turn=stage==='turning'?clamp(clock/turnTime):['spread','enter'].includes(stage)?1:0;
@@ -86,7 +93,7 @@ export function openBook(intro,reduced,refreshPicture,onOpen){
       binding.style.setProperty('--under-shadow',(coverLift*(1-turn)).toFixed(3));
 
       if(stage==='turning'&&!reduced&&curlCanvas&&w>0&&h>0){
-        const bleedY=Math.round(h*0.09);
+        const bleedY=Math.round(h*0.11);
         const spreadW=w*2;
         const dpr=Math.min(devicePixelRatio||1,2);
         const pw=Math.round(spreadW*dpr),ph=Math.round((h+bleedY*2)*dpr);
@@ -95,19 +102,27 @@ export function openBook(intro,reduced,refreshPicture,onOpen){
         curlCanvas.style.height=(h+bleedY*2)+'px';
         const ctx=curlCanvas.getContext('2d');
         ctx.setTransform(dpr,0,0,dpr,0,0);
-        const state=renderCurlFrame(ctx,spreadW,h,turn,{reverse:false,bleedY,skewFactor:0.12,archFactor:0.06});
-        const [rt,rb]=state.rightClip,[lt,lb]=state.leftSettle;
-        leaf.style.clipPath=`polygon(0 0, ${rt}px 0, ${rb}px 100%, 0 100%)`;
-        nextLeft.style.clipPath=`polygon(${lt}px 0, 100% 0, 100% 100%, ${lb}px 100%)`;
+        const state=renderCurlFrame(ctx,spreadW,h,turn,{reverse:false,bleedY,archFactor:0.062});
+        if(state.phase===1){
+          leaf.style.visibility='visible';
+          leaf.style.clipPath=state.outgoingRightClip;
+          nextLeft.style.visibility='hidden';
+        }else{
+          leaf.style.visibility='hidden';
+          nextLeft.style.visibility='visible';
+          nextLeft.style.clipPath=state.revealLeftClip;
+        }
       }else if(turn>=1){
         clearCurl();
         leaf.style.clipPath='polygon(0 0, 0 0, 0 100%, 0 100%)';
         leaf.style.visibility='hidden';
+        nextLeft.style.visibility='visible';
         nextLeft.style.clipPath='none';
       }else{
         clearCurl();
         leaf.style.visibility='visible';
         leaf.style.clipPath='none';
+        nextLeft.style.visibility='hidden';
         nextLeft.style.clipPath='polygon(100% 0, 100% 0, 100% 100%, 100% 100%)';
       }
 
@@ -115,6 +130,7 @@ export function openBook(intro,reduced,refreshPicture,onOpen){
     },
     dispose(){
       clearCurl();
+      next.removeAttribute('aria-busy');
       window.removeEventListener('keydown',key);
       for(const [name,fn] of Object.entries(events))intro.removeEventListener(name,fn);
       plate.firstElementChild.width=plate.firstElementChild.height=1;

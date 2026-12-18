@@ -9,16 +9,19 @@ const checkout=path.join(root,'deployment','cloudflare');
 const output=path.join(checkout,'dist');
 const files=[
   'index.html','style.css','app.js',
-  ...['rural','town','city','rail','future'].map(n=>`assets/zones/${n}.glb`),
+  ...['rural','town','city','rail','future','lunar'].map(n=>`assets/zones/${n}.glb`),
   ...['rickshaw','car','green_train','hsr','harmony','rocket','future_metro'].map(n=>`assets/vehicles/${n}.glb`),
   ...fs.readdirSync(path.join(source,'assets','audio','dialogue')).map(n=>'assets/audio/dialogue/'+n),
+  'assets/audio/bgm.mp3',
   ...fs.readdirSync(path.join(source,'assets','painted')).map(n=>`assets/painted/${n}`),
   ...['cloud','glow','star','smoke','shadow','grain','ink','seal'].map(n=>`assets/textures/${n}.png`),
-  ...['shanhe-titles.woff','mashanzheng-OFL.txt','zcoolqingkehuangyou-OFL.txt'].map(n=>`assets/fonts/${n}`),
-  ...['earth.jpg','clouds.jpg','CLOUDS-CREDIT.txt','EARTH-CREDIT.txt'].map(n=>`assets/earth/${n}`),
+  ...['shanhe-titles.woff','note-handwriting.woff','mashanzheng-OFL.txt','zcoolqingkehuangyou-OFL.txt'].map(n=>`assets/fonts/${n}`),
+  ...['earth.jpg','clouds.jpg','night.jpg','lunar_gravel_diff.webp','lunar_moon02_nor.webp','lunar_meteor_nor.webp','lunar_rocks.bin','CLOUDS-CREDIT.txt','EARTH-CREDIT.txt'].map(n=>`assets/earth/${n}`),
 ];
 const transport=JSON.parse(fs.readFileSync(path.join(source,'asset-manifest.json'),'utf8'));
-files.push('asset-manifest.json',...new Set(Object.values(transport.assets).flatMap(a=>a.chunks.map(p=>p.file))));
+files.push('asset-manifest.json',...new Set(Object.values(transport.assets).flatMap(a=>[
+  ...a.chunks.map(p=>p.file),...(a.packedFile?[a.packedFile]:[]),...(a.bundle?[a.bundle.file]:[]),
+])));
 const manifest=[];
 for(const relative of files){
   const input=path.join(source,relative),destination=path.join(output,relative);

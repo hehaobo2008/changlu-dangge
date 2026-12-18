@@ -17,7 +17,7 @@ export function softenSky(material){
  material.fragmentShader='uniform float vacuumFade,upperAtmosphere;\n'+material.fragmentShader.replace('gl_FragColor=vec4(paint,1.);',`float horizon=pow(1.-abs(normalize(direction).y),2.7);
  vec3 highAir=mix(vec3(.003,.010,.026),vec3(.043,.105,.165),horizon);
  paint=mix(paint,highAir,upperAtmosphere);
- gl_FragColor=vec4(mix(paint,vec3(.0008,.0018,.0042),vacuumFade),1.);`);
+ gl_FragColor=vec4(mix(paint,vec3(.0005,.0012,.0032),vacuumFade),1.);`);
  material.needsUpdate=true;
 }
 export function makeStars(){
@@ -140,7 +140,7 @@ export async function makeEarthWorld(renderer,launchSky){
   sky.position.copy(camera.position);sky.traverse(o=>{if(o.isMesh){o.material.uniforms.vacuumFade.value=skyFade;o.material.uniforms.upperAtmosphere.value=1;}});
   stars.position.copy(camera.position);stars.material.opacity=skyFade*.55;camera.updateMatrixWorld();paper.render();
  }
- return {scene,camera,earth,clouds,atmosphere,paper,render,
+ return {scene,camera,earth,clouds,atmosphere,paper,render,earthTexture:texture,cloudTexture:cloudMap,
   resize(w,h){camera.aspect=w/h;camera.updateProjectionMatrix();paper.setSize(w,h)}
  };
 }

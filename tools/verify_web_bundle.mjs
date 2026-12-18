@@ -4,6 +4,7 @@ import http from 'node:http';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {chromium} from 'playwright';
+import {familyNote} from '../src/letters.js';
 
 const root=path.resolve(process.cwd(),'dist');
 const files=JSON.parse(fs.readFileSync('deployment-files.json','utf8'));
@@ -28,8 +29,9 @@ try{
   await page.waitForFunction(()=>window.__ready||window.__error,null,{timeout:120000});
   assert(await page.evaluate(()=>!!window.__ready&&!window.__error),'Page boots');
   await page.waitForFunction(()=>getComputedStyle(document.querySelector('#loading')).visibility==='hidden');
+  await page.waitForFunction(()=>window.__changlu.ending,null,{timeout:120000});
   await page.evaluate(()=>{const a=__changlu;a.freeze();a.start();a.setProgress(1);a.settle(24);a.showEnd();a.render()});
-  assert.equal(await page.locator('#earthTitle').textContent(),'这次，家是地球');
+  assert.equal(await page.locator('#earthTitle').textContent(),familyNote);
   assert(await page.evaluate(()=>__changlu.ending.world.clouds.material.uniforms.cloudMap.value.image.width===8192),'Full-resolution clouds');
   assert.deepEqual(errors,[]);
   console.log('Web bundle verified: '+files.length+' exact runtime files, all assets load, live Earth ending ready.');

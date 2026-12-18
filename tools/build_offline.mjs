@@ -15,10 +15,11 @@ const html0 = fs.readFileSync(path.join(root, 'src/index.html'), 'utf8');
 
 const files = [
   ...fs.readdirSync(path.join(root,'assets/audio/dialogue')).map(f=>'assets/audio/dialogue/'+f),
+  'assets/audio/bgm.mp3',
   ...['rural','town','city','rail','future','earth'].map(n=>'assets/painted/folio-'+n+'.webp'),
   'assets/painted/book-cover.webp',
-  ...['earth.jpg','clouds.jpg'].map(f=>`assets/earth/${f}`),
-  ...['rural','town','city','rail','future'].map(f => `assets/zones/${f}.glb`),
+  ...['earth.jpg','clouds.jpg','night.jpg','lunar_gravel_diff.webp','lunar_moon02_nor.webp','lunar_meteor_nor.webp','lunar_rocks.bin'].map(f=>`assets/earth/${f}`),
+  ...['rural','town','city','rail','future','lunar'].map(f => `assets/zones/${f}.glb`),
   ...['rickshaw','car','green_train','hsr','harmony','rocket','future_metro'].map(f => `assets/vehicles/${f}.glb`),
   ...[...scenePaintings,...detailPaintings].map(name => `assets/painted/${name}.webp`),
   ...['cloud.png','glow.png','star.png','smoke.png','shadow.png','grain.png','ink.png','seal.png'].map(f => `assets/textures/${f}`),

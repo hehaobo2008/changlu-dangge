@@ -144,14 +144,18 @@ export function glide(position, target, velocity, dt) {
 // At tangent=2, speed follows 1-smoothstep(t): half the speed is still retained halfway.
 export function arrivalCurve(distance, speed, remaining) {
   const duration=speed>1 ? Math.max(3.6,Math.min(5.2,2*remaining/speed)) : 3.6;
-  return {distance,remaining,duration,tangent:remaining>0?Math.min(2,speed*duration/remaining):0,elapsed:0};
+  return {distance,remaining,duration,direction:1,tangent:remaining>0?Math.min(2,speed*duration/remaining):0,elapsed:0};
+}
+export function backwardArrivalCurve(distance, speed, remaining) {
+  const duration=speed>1 ? Math.max(0.85,Math.min(2.0,1.8*remaining/speed)) : 0.85;
+  return {distance,remaining,duration,direction:-1,tangent:remaining>0?Math.min(2,speed*duration/remaining):0,elapsed:0};
 }
 export function sampleArrival(curve,dt) {
   curve.elapsed=Math.min(curve.duration,curve.elapsed+dt);
-  const u=curve.elapsed/curve.duration,m=curve.tangent;
+  const u=curve.elapsed/curve.duration,m=curve.tangent,dir=curve.direction??1;
   const s=m*u+(10-6*m)*u**3+(8*m-15)*u**4+(6-3*m)*u**5;
   const v=m+3*(10-6*m)*u*u+4*(8*m-15)*u**3+5*(6-3*m)*u**4;
-  return [curve.distance+curve.remaining*s,curve.remaining/curve.duration*v,u>=1];
+  return [curve.distance+dir*curve.remaining*s,dir*curve.remaining/curve.duration*v,u>=1];
 }
 
 export function routeIndex(p) {
@@ -166,5 +170,5 @@ export function crossingAt(p) {
   const t = (p-start)/(end-start);
   const blend = Math.max(0,Math.min(1,(t-.20)/.60));
   const height = Math.max(0,Math.min(1,t/.38,(1-t)/.36));
-  return {from, to:from+1, blend:blend*blend*(3-2*blend), mist:height*height*(3-2*height)};
+  return {from, to:from+1, t, blend:blend*blend*(3-2*blend), mist:height*height*(3-2*height)};
 }

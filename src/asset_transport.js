@@ -1,11 +1,11 @@
 import {gunzipSync} from 'three/addons/libs/fflate.module.js';
 import {ASSET} from './assets.js';
 
-const jobs=new Map(),parts=new Map(),partWaiters=[],wholeWaiters=[];
+const jobs=new Map(),parts=new Map(),imageBundles=new Map(),partWaiters=[],wholeWaiters=[];
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const hash=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
 const checked=async(bytes,item)=>bytes.byteLength===item.bytes&&await hash(bytes)===item.sha256;
-const stats=window.__assetTransfer={strategy:'whole-file-first',loaded:0,total:0,assets:0,completed:0,directRequests:0,cached:0,resumed:0,fallbacks:0,retries:0,active:0,activeParts:0,maxActiveParts:0,ready:false,recovered:[]};
+const stats=window.__assetTransfer={strategy:'whole-file-first',loaded:0,total:0,assets:0,completed:0,directRequests:0,bundleRequests:0,bundled:0,cached:0,resumed:0,fallbacks:0,retries:0,active:0,activeParts:0,maxActiveParts:0,ready:false,recovered:[]};
 let metadataPromise,cachePromise,cacheIndexPromise,partSlots=0,wholeSlots=0;
 
 async function assetCache(){
@@ -68,17 +68,41 @@ async function withPartSlot(task){
   try{return await task()}
   finally{stats.activeParts--;const next=partWaiters.shift();if(next)next();else partSlots--}
 }
+async function withWholeSlot(task){
+  if(wholeSlots>=6)await new Promise(resolve=>wholeWaiters.push(resolve));else wholeSlots++;
+  try{return await task();}
+  finally{const next=wholeWaiters.shift();if(next)next();else wholeSlots--}
+}
+async function bundledImage(asset){
+  const {file,offset}=asset.bundle;
+  if(!imageBundles.has(file)){
+    const request=withWholeSlot(()=>{
+      stats.bundleRequests++;
+      return fetchBytes(new URL('./'+file,document.baseURI),'default',20000);
+    }).catch(()=>null);
+    imageBundles.set(file,request);
+  }
+  const group=await imageBundles.get(file);
+  if(!group)return null;
+  const bytes=group.subarray(offset,offset+asset.bytes);
+  if(!await checked(bytes,asset))return null;
+  stats.bundled++;
+  return bytes;
+}
 async function wholeFile(url,asset){
-  if(wholeSlots>=12)await new Promise(resolve=>wholeWaiters.push(resolve));else wholeSlots++;
-  try{
+  return withWholeSlot(async()=>{
     for(let attempt=0;attempt<2;attempt++){
       try{
-        stats.directRequests++;const bytes=await fetchBytes(url,attempt?'reload':'default');
+        stats.directRequests++;
+        const usePacked=asset.packedFile&&!attempt;
+        const target=usePacked?new URL('./'+asset.packedFile,document.baseURI):url;
+        let bytes=await fetchBytes(target,attempt?'reload':'default');
+        if(usePacked)bytes=await unpack(new Blob([bytes]),'gzip');
         if(!await checked(bytes,asset))throw Error('Stale or incomplete scene asset');
         return bytes;
       }catch(error){if(attempt===1)throw error;stats.retries++;await sleep(400)}
     }
-  }finally{const next=wholeWaiters.shift();if(next)next();else wholeSlots--}
+  });
 }
 function partURL(part){return new URL('./'+part.file,document.baseURI).href}
 async function existingPart(part){
@@ -102,14 +126,16 @@ async function fromParts(asset){
   const result=await Promise.allSettled(asset.chunks.map(fetchPart));
   const failure=result.find(r=>r.status==='rejected');if(failure)throw failure.reason;
   const body=new Blob(result.map(r=>r.value));
-  const bytes=asset.encoding==='gzip'
-    ?typeof DecompressionStream==='function'
-      ?await new Response(body.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
-      :gunzipSync(new Uint8Array(await body.arrayBuffer()))
-    :await body.arrayBuffer();
+  const bytes=await unpack(body,asset.encoding);
   if(!await checked(bytes,asset))throw Error('Asset integrity mismatch');
   for(const part of asset.chunks)parts.delete(part.sha256);
   return bytes;
+}
+async function unpack(body,encoding){
+  if(encoding!=='gzip')return body.arrayBuffer();
+  if(typeof DecompressionStream==='function')
+    return new Response(body.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  return gunzipSync(new Uint8Array(await body.arrayBuffer()));
 }
 
 export function loadAssetURL(assetPath){
@@ -132,7 +158,8 @@ export function loadAssetURL(assetPath){
         stats.resumed++;bytes=await fromParts(asset);
       }else{
         try{
-          bytes=await wholeFile(url,asset);
+          if(asset.bundle)bytes=await bundledImage(asset);
+          if(!bytes)bytes=await wholeFile(cacheKey,asset);
         }catch{
           stats.fallbacks++;stats.retries++;stats.recovered.push(assetPath);
           await saveCache(resumeKey,'1');

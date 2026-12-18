@@ -91,8 +91,8 @@ export function railway(zones) {
         // The background keeps moving even while a ticket is being read.
         const phase=runningTime(bridgeTime)%(finish+.6);
         const z=map||reduced ? 42 : approach-speed*phase;
-        outbound.place(z,zones.rail.spec.center,118,single);
-        inbound.place(-z-(map||reduced?12:18),zones.rail.spec.center,118,single);
+        outbound.place(z,zones.rail.group.position.z,118,single);
+        inbound.place(-z-(map||reduced?12:18),zones.rail.group.position.z,118,single);
       }
     }
   };

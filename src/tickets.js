@@ -8,7 +8,7 @@ export function createTicketView({letters,zones,onFlip,onClose,onDrag,onDragStar
   let index=0,back=false,visible=false,ignoreClick=false,press=null;
   function layout(){
     if(!visible)return;
-    const chrome=['ticketTools','ticketLaunchActions','archiveYears','returnScene'].reduce((height,id)=>height+(get(id)?.offsetHeight||0),0);
+    const chrome=['ticketFlipHint','ticketTools','ticketLaunchActions','archiveYears','returnScene'].reduce((height,id)=>height+(get(id)?.offsetHeight||0),0);
     const limit=Math.max(96,innerHeight-36-chrome);
     const rail=!!letters[index].rail;
     const faceHeight=root.clientWidth*(rail?390/620:objectRatios[letters[index].kind]);
@@ -61,6 +61,7 @@ export function createTicketView({letters,zones,onFlip,onClose,onDrag,onDragStar
     setTimeout(()=>ignoreClick=false,500);
   });
   get('ticketFront').addEventListener('pointercancel',()=>{press=null;ignoreClick=true;setTimeout(()=>ignoreClick=false,500)});
+  get('ticketFlipHint').addEventListener('click',flip);
   get('shelveTicket').addEventListener('click',onClose);
   get('cardClose').addEventListener('click',onClose);
   get('launchBtn').addEventListener('click',()=>onLaunch(false));
@@ -99,6 +100,21 @@ export function createTicketView({letters,zones,onFlip,onClose,onDrag,onDragStar
     setSide(value){
       back=!!value;root.dataset.side=back?'back':'front';
       const boarding=!get('ticketLaunchActions').hidden;
+      const archive=root.dataset.archive==='true';
+      const hint=get('ticketFlipHint');
+      if(back){
+        hint.hidden=true;
+      }else{
+        hint.hidden=false;
+        let text='轻点翻面阅读';
+        if(boarding)text='轻点翻面阅读留言 · 或直接点亮归途';
+        else if(!archive){
+          if(index===0)text='轻点或上滑展开折角，翻看纸背';
+          else if(index===1)text='向右轻滑撕下副券，或轻点翻面';
+          else text='轻点<span class="desktop-guide">或按 R </span>翻面阅读';
+        }
+        hint.innerHTML=text+' <span aria-hidden="true">↻</span>';
+      }
       get('ticketFront').inert=back;get('ticketBack').inert=!back;
       get('ticketFront').setAttribute('aria-expanded',String(back));
       get('ticketFront').setAttribute('aria-hidden',String(back));get('ticketBack').setAttribute('aria-hidden',String(!back));

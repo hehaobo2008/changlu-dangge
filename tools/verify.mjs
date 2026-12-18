@@ -39,7 +39,12 @@ async function open(options={},url=base+'/'){
   return p;
 }
 async function step(p,seconds){await p.evaluate(seconds=>{const a=__changlu;let left=seconds;while(left>1e-8){const dt=Math.min(1/60,left);a.step(dt);left-=dt}a.render()},seconds)}
-async function completeLaunch(p,tap=false){await p.locator('#launchBtn')[tap?'tap':'click']();await step(p,26.5);}
+async function launch(p,tap=false){
+  await p.locator('#launchBtn')[tap?'tap':'click']();
+  // A cold launch loads the lunar assets asynchronously before starting the flight.
+  await p.waitForFunction(()=>['finale','ended'].includes(__changlu.state.mode),null,{timeout:120000});
+}
+async function completeLaunch(p,tap=false){await launch(p,tap);await step(p,26.5);}
 async function place(p,progress){await p.evaluate(t=>{__changlu.setProgress(t);__changlu.settle(24);__changlu.step(0)},progress)}
 async function shot(p,name){await p.evaluate(()=>__changlu.render());await p.waitForTimeout(750);await p.screenshot({path:path.join(out,name+'.png')})}
 async function start(p){
@@ -199,7 +204,7 @@ async function arrivals(p){
       await lastSpread(p);check(await p.locator('.home-line').count()===5,'All five summary lines appear in codex ending');await p.locator('#closeCodex').click();
     }
   }
-  await replay(p);await p.locator('#autoBtn').click();await step(p,30);
+  await replay(p);await p.locator('#autoBtn').click();await step(p,42);
   check(await p.evaluate(()=>__changlu.state.modal?.id==='ticketLayer'&&__changlu.state.resumeAfterTicket),'Autoplay also stops at the node');
   await p.locator('#ticketFront').click();await p.locator('#cardClose').click();
   check(await p.evaluate(()=>__changlu.state.auto&&!__changlu.state.glideSpeed),'Continue resumes autoplay from rest');
@@ -265,6 +270,31 @@ async function backgroundTraffic(p){
   check(await p.evaluate(()=>__changlu.state.modal?.id==='ticketLayer'&&__changlu.state.reading===3),'Bridge ticket appears immediately at its position');
   check(await p.evaluate(()=>[__changlu.zones.rail.hsr,__changlu.zones.rail.harmony].every(g=>g.children.some(m=>m.isInstancedMesh&&m.count>0))),'Ticket is readable while both trains are still passing');
   await p.locator('#ticketFront').click();await p.locator('#cardClose').click();
+
+  // Verify dialogue continues on ticket pop, fades in early-mid crossing, pauses past mid, and resumes on scroll-back
+  await p.evaluate(()=>{__changlu.automaticLetters(false);});
+  await place(p,progressAtTime(travelTime(.1)+10.5));await p.waitForTimeout(450);
+  check(await p.evaluate(()=>__changlu.dialogue.active?.index===0),'Dialogue starts on Act 1 narration cue');
+  await p.waitForFunction(()=>__changlu.soundInfo().bgm?.playing,null,{timeout:10000});
+  await p.waitForTimeout(350);
+  const bgmDuringSpeech=await p.evaluate(()=>__changlu.soundInfo().bgm);
+  check(bgmDuringSpeech?.loaded&&bgmDuringSpeech?.playing,'Global BGM loads and plays via Web Audio');
+  check(bgmDuringSpeech?.ducked===true&&bgmDuringSpeech.bedBus<0.6&&bgmDuringSpeech.eqGain<-3.0,
+    'BGM ducks and carves vocal presence band while dialogue plays: '+JSON.stringify(bgmDuringSpeech));
+  await p.evaluate(()=>__changlu.receiveLetter());await step(p,.1);
+  check(await p.evaluate(()=>__changlu.state.modal?.id==='ticketLayer'&&__changlu.dialogue.active?.index===0&&__changlu.dialogue.active.volume>.95),'Dialogue keeps playing while ticket is open');
+  await p.locator('#shelveTicket').click();await step(p,.2);
+  await place(p,.230);await step(p,.1);
+  const fadedVol=await p.evaluate(()=>__changlu.dialogue.active?.volume??-1);
+  check(fadedVol>0.05&&fadedVol<0.95,'Dialogue fades down smoothly during early-mid crossing: vol='+fadedVol.toFixed(2));
+  await place(p,.248);await step(p,.1);
+  check(await p.evaluate(()=>!__changlu.dialogue.active&&__changlu.dialogue.canResume(0)),'Dialogue pauses and saves progress after mid-crossing');
+  await p.waitForTimeout(350);
+  check(await p.evaluate(()=>__changlu.soundInfo().bgm?.ducked===false),'BGM unducks cleanly when dialogue pauses');
+  const savedAt=await p.evaluate(()=>__changlu.dialogue.saved.get(0));
+  await place(p,.224);await p.waitForTimeout(80);await step(p,.1);
+  check(await p.evaluate(t=>__changlu.dialogue.active?.index===0&&__changlu.dialogue.currentTime()>=t-.25,savedAt),'Scrolling back resumes dialogue from saved timestamp');
+  await p.evaluate(()=>__changlu.automaticLetters(true));
 }
 async function fullFlight(p,name='desktop'){
   await place(p,1);await step(p,.6);
@@ -273,7 +303,7 @@ async function fullFlight(p,name='desktop'){
   const before=await p.evaluate(()=>__changlu.camera.position.toArray());
   const closed=await p.evaluate(()=>['lower','upper'].map(level=>
     __changlu.zones.future.group.getObjectByName('Service_hinge_'+level).quaternion.toArray()));
-  await p.locator('#launchBtn').click();await mode(p,'finale');
+  await launch(p);await mode(p,'finale');
   check(await p.evaluate(p=>__changlu.camera.position.distanceTo(__changlu.camera.position.clone().fromArray(p))<.001,before),'Launch begins at the current camera position');
   await step(p,1.52);
   check(await p.evaluate(rest=>{
@@ -285,34 +315,52 @@ async function fullFlight(p,name='desktop'){
       &&pad.children.some(o=>o.isPointLight&&o.intensity>0);
   },closed),'Both bridges clear the stationary rocket while vapour and light appear at the pad');
   let time=1.52;const samples=[];
-  for(const t of [2,6,8.9,9.39,9.4,14.5,18,21.8,24]){
+  for(const t of [2,6,8.9,9.39,9.4,12.5,15.5,19.2]){
     await step(p,t-time);time=t;
     samples.push(await p.evaluate(()=>{
-      const a=__changlu,r=a.zones.future.rocket,c=a.activeCamera,w=a.ending.world;c.updateMatrixWorld();
+      const a=__changlu,r=a.zones.future.rocket,c=a.activeCamera,l=a.ending.lunar;c.updateMatrixWorld();
       const low=r.position.clone().set(0,0,0),high=low.clone().set(0,60,0);r.localToWorld(low).project(c);r.localToWorld(high).project(c);
-      const right=c.position.clone().setFromMatrixColumn(c.matrixWorld,0).multiplyScalar(6436),up=c.position.clone().setFromMatrixColumn(c.matrixWorld,1).multiplyScalar(6436);
-      const bounds=[right,right.clone().negate(),up,up.clone().negate()].map(v=>{v.project(c);return{x:(v.x+1)*innerWidth/2,y:(1-v.y)*innerHeight/2}});
-      return {...a.ending.metrics,dx:Math.abs(high.x-low.x)*innerWidth/2,quaternion:c.quaternion.toArray(),sceneVisible:a.scene.visible,
-        surfaceWidth:w.earth.material.uniforms.surface.value.image.width,cloudWidth:w.clouds.material.uniforms.cloudMap.value.image.width,
-        radius:w.earth.scale.x,near:c.near,bounds,titleTop:document.querySelector('#earthTitle').getBoundingClientRect().top,
+      const fwd=new a.camera.position.constructor(0,0,-1).applyQuaternion(c.quaternion);
+      const bounds=l.projectEarthBounds(innerWidth,innerHeight);
+      return {...a.ending.metrics,dx:Math.abs(high.x-low.x)*innerWidth/2,fwdY:fwd.y,sceneVisible:a.scene.visible,
+        surfaceWidth:l.earth.material.uniforms.surface.value.image.width,cloudWidth:l.earth.material.uniforms.cloudMap.value.image.width,
+        bounds,titleTop:document.querySelector('#earthTitle').getBoundingClientRect().top,
         width:innerWidth,height:innerHeight,pixelRatio:a.renderer.getPixelRatio(),canvas:[a.renderer.domElement.width,a.renderer.domElement.height]};
     }));
   }
   check(samples[1].rocketHeight>samples[0].rocketHeight&&samples[2].rocketHeight>samples[1].rocketHeight,'Rocket keeps gaining height before it disappears');
   check(samples.slice(0,3).every(x=>x.dx<1),'Rocket projects vertically during ascent');
-  check(samples[3].rocketOpacity===0&&samples[4].stage==='orbit','Rocket disappears before the orbital world begins');
-  const dot=samples[3].quaternion.reduce((n,x,i)=>n+x*samples[4].quaternion[i],0);
-  check(2*Math.acos(Math.min(1,Math.abs(dot)))*180/Math.PI<.03,'Looking direction stays continuous at the hidden scene switch');
-  check(samples.slice(4).every(x=>!x.sceneVisible&&x.radius===6371),'Original scenery leaves the frame and Earth never changes scale');
-  check(samples.slice(4).every(x=>x.near>=Math.min(500,x.cameraHeight*.01)-1e-5),'Orbital depth precision keeps clouds clear of the ground');
+  check(samples[3].rocketOpacity===0&&samples[4].stage==='lunar','Rocket vanishes into pure zenith stars before entering lunar sky');
+  check(samples[3].fwdY>0.95&&samples[4].fwdY>0.95,'Both scenes align looking up into zenith stars at t=9.4s: '+samples[3].fwdY.toFixed(3)+' -> '+samples[4].fwdY.toFixed(3));
+  check(samples[5].fwdY<samples[4].fwdY&&samples[6].fwdY<samples[5].fwdY&&samples[7].fwdY<samples[6].fwdY,'Camera tilts smoothly downward from starry sky onto lunar horizon and Earth');
+  check(samples.slice(4).every(x=>!x.sceneVisible&&x.stage==='lunar'),'Earth-launched props stay hidden once in lunar world');
   check(samples.every(x=>x.surfaceWidth===5400&&x.cloudWidth===8192),'Original surface and 8K cloud maps stay at full resolution');
   check(samples.every(x=>x.pixelRatio>=1.5&&x.canvas[0]>=x.width*1.5),'Ending renders above native CSS resolution');
   const last=samples.at(-1);
-  check(last.bounds.every(v=>v.x>0&&v.x<last.width&&v.y>20&&v.y<last.titleTop-4),name+' full Earth stays clear of the ending line');
-  check(await p.locator('#earthTitle').evaluate(n=>+getComputedStyle(n).opacity)>.99,'Final line fades in after the pullback');
+  check(last.bounds.every(v=>v.x>0&&v.x<last.width&&v.y>20&&v.y<last.titleTop-4),name+' Earth in lunar sky stays clear of the ending line: '+JSON.stringify(last.bounds));
+  check(await p.locator('#earthTitle').evaluate(n=>+getComputedStyle(n).opacity)>.99,'Final line fades in upon reaching the lunar station');
   await shot(p,name+'-earth');metrics[name+'Flight']={samples};
-  await step(p,2.1);await mode(p,'ended');await ending(p,await p.evaluate(()=>__changlu.state.replyDraft));await shot(p,name+'-ending');
-  await lastSpread(p);await p.getByRole('button',{name:'五岛展卷',exact:true}).click();await step(p,.1);
+  await step(p,1.0);await mode(p,'ended');await ending(p,await p.evaluate(()=>__changlu.state.replyDraft));await shot(p,name+'-ending');
+  // Verify small-range drag interaction in lunar ending mode
+  const camBeforeDrag=await p.evaluate(()=>__changlu.activeCamera.position.toArray());
+  // Keep the full drag on the canvas in both portrait and short landscape viewports.
+  const dragX=Math.min(700,last.width*.72),dragY=Math.min(400,last.height*.48);
+  await p.mouse.move(dragX,dragY);await p.mouse.down();
+  await p.mouse.move(dragX-160,dragY-50,{steps:6});await p.mouse.up();
+  await step(p,.45);
+  const dragMetrics=await p.evaluate(()=>({cam:__changlu.activeCamera.position.toArray(),drag:__changlu.ending.lunar.getDragState(),resetVisible:!document.querySelector('#resetLunarBtn').hidden}));
+  const dragDelta=Math.hypot(...dragMetrics.cam.map((v,i)=>v-camBeforeDrag[i]));
+  check(dragMetrics.drag.moved&&dragDelta>1&&dragDelta<40&&dragMetrics.resetVisible,'Lunar ending supports clamped small-range drag exploration: delta='+dragDelta.toFixed(2));
+  await shot(p,name+'-lunar-dragged');
+  await p.locator('#resetLunarBtn').click();await step(p,.1);
+  check(await p.evaluate(()=>!__changlu.ending.lunar.getDragState().moved&&document.querySelector('#resetLunarBtn').hidden),'Reset view restores hero lunar framing');
+  await lastSpread(p);
+  check(await p.locator('#folioImage').isEnabled(),'Final folio page 5 image is enabled to re-enter lunar scene');
+  await p.locator('#folioImage').click();await p.waitForFunction(()=>__changlu.state.mode==='ended');await mode(p,'ended');await step(p,.2);
+  check(await p.evaluate(()=>__changlu.ending.inLunar),'Clicking final folio plate zooms back into interactive lunar scene');
+  await p.locator('#memoryBtn').click();await mode(p,'codex');
+  check(await p.locator('#codex').getAttribute('data-page')==='5','HUD book button returns from lunar scene to final folio spread');
+  await p.getByRole('button',{name:'五岛展卷',exact:true}).click();await step(p,.1);
   check(await p.evaluate(()=>__changlu.scene.visible&&!__changlu.ending.active),'Overview restores the miniature world and releases cinematic control');
   check(await p.evaluate(rest=>{
     const port=__changlu.zones.future.group,pad=port.getObjectByName('Pad ignition');
@@ -390,7 +438,7 @@ async function deployment(){
   await p.locator('#openFolio').click();await step(p,.2);
   check(await p.locator('#prologue').getAttribute('data-phase')==='background','Reduced motion waits at opening spread');
   await p.locator('#openFolio').click();await step(p,2.6);await mode(p,'travel');await place(p,1);await step(p,.6);
-  await p.locator('#ticketFront').click();await p.locator('#wishInput').fill('归来仍有一盏灯');await p.locator('#launchBtn').click();
+  await p.locator('#ticketFront').click();await p.locator('#wishInput').fill('归来仍有一盏灯');await launch(p);
   await mode(p,'ended');await ending(p,'归来仍有一盏灯');
   check(await p.evaluate(()=>__changlu.zones.future.rocket.position.y)===7,'Reduced motion omits moving launch');
   await close(p);
@@ -405,9 +453,10 @@ async function deployment(){
 async function recovery(){
   const c=await browser.newContext();
   const manifest=JSON.parse(fs.readFileSync(path.join(dist,'asset-manifest.json'),'utf8'));
-  const part=manifest.assets['/assets/zones/rural.glb'].chunks[0].file;
+  const rural=manifest.assets['/assets/zones/rural.glb'];
+  const part=rural.chunks[0].file;
   const missing=r=>r.fulfill({status:404,body:'Missing'});
-  await c.route('**/assets/zones/rural.glb',missing);
+  await c.route(url=>url.pathname==='/assets/zones/rural.glb'||url.pathname==='/'+rural.packedFile,missing);
   await c.route('**/'+part,missing);
   const p=await c.newPage();await p.goto(base+'/');await p.waitForFunction(()=>!!window.__error,null,{timeout:90000});
   check(await p.locator('#retryBtn').evaluate(n=>n===document.activeElement&&!n.closest('[inert]')),'Missing model and recovery part expose a focused retry');

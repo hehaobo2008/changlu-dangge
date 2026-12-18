@@ -5,3 +5,11 @@ Image: https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bm
 Usage: https://science.nasa.gov/earth/faq/
 Original texture resolution retained. Rendered with lighting and atmosphere.
 NASA logos are not used. This use does not imply NASA participation or endorsement.
+
+Solar System Scope — Earth Night Lights (2048 x 1024 derived from 8K Earth Nightmap)
+Source: https://www.solarsystemscope.com/textures/
+License: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
+
+Poly Haven — Lunar Landscape Vault (Moon 02, Moon Meteor 02, Moon Rock 01/03/05/07) & Gravelly Sand
+License: CC0 (https://polyhaven.com/a/gravelly_sand · https://polyhaven.com/a/moon_02)
+Baked into lunar terrain and rock fragments with procedural regolith relief.

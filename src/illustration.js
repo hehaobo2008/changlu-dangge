@@ -16,8 +16,8 @@ export async function loadPaintings() {
 }
 
 const skyWash={rural:[1.10,.86,.70,.19],town:[.94,.66,.65,.13],city:[.41,.44,.61,.09],
-  rail:[1.12,.80,.63,.28],future:[.83,.69,.83,.21]};
-const sunGlow={rural:.66,town:.75,rail:.84,city:0,future:.38};
+  rail:[.76,.48,.40,.20],future:[.83,.69,.83,.21]};
+const sunGlow={rural:.66,town:.75,rail:.62,city:0,future:.38};
 const skies = { rural:['day',.19],town:['market-horizon',.58],city:['avenue-horizon',.54],
   rail:['river-horizon',.35],future:['port-horizon',.51] };
 
@@ -48,7 +48,7 @@ export class PaintedSky {
             // The river panorama ends just above the ridge. Continue upward
             // with a painted sky projected on a tangent plane above the valley.
             vec2 uv=vec2(.50,.77)+dir.xz*vec2(.19,.13);
-            vec3 overhead=texture2D(cloudPaper,uv).rgb*vec3(.76,.92,1.12);
+            vec3 overhead=texture2D(cloudPaper,uv).rgb*vec3(.42,.48,.66);
             paint=mix(paint,overhead,smoothstep(.20,.44,elev));
           }
           if(frame.w>0. && elev>.50){
@@ -65,9 +65,9 @@ export class PaintedSky {
           paint=mix(paint*grade.rgb,land,haze);
           if(frame.z>1.5){
             float v=dot(paint,vec3(.25,.58,.17));
-            vec3 sunset=mix(vec3(.33,.35,.43),vec3(1.0,.73,.45),clamp(v*1.18,0.,1.));
-            float horizon=1.-smoothstep(.05,.85,elev);
-            paint=mix(paint,sunset,.48+.36*horizon)+vec3(.09,.036,.008)*horizon;
+            vec3 sunset=mix(vec3(.13,.16,.27),vec3(.84,.41,.18),clamp(v*1.12,0.,1.));
+            float horizon=1.-smoothstep(.04,.78,elev);
+            paint=mix(paint,sunset,.54+.34*horizon)+vec3(.075,.024,.006)*pow(horizon,1.8);
           }
           if(frame.w>0.) paint+=vec3(.32,.14,.075)*exp(-abs(elev-.04)*6.);
           return paint;
@@ -161,7 +161,7 @@ const bounce={
   rural:[[.091,.092,.078],[.23,.28,.30]],
   town:[[.085,.058,.061],[.22,.20,.27]],
   city:[[.012,.017,.033],[.052,.092,.18]],
-  rail:[[.065,.09,.089],[.19,.29,.34]],
+  rail:[[.026,.033,.046],[.092,.122,.162]],
   future:[[.022,.032,.048],[.088,.135,.20]]
 };
 const canopyPaint={
